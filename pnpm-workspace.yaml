@@ -1,0 +1,21 @@
+configDependencies:
+  '@pnpm/plugin-trusted-deps': latest
+
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - '@azat-io/*'
+  - '@mootant/*'
+  - moopress
+  - mootant
+
+onlyBuiltDependenciesFile: node_modules/.pnpm-config/@pnpm/plugin-trusted-deps/allow.json
+allowBuilds:
+  esbuild: false
+  netlify-cli: false
+  simple-git-hooks: true
+  unix-dgram: false
+permissions:
+  mootant:
+    skills: false
+
+sideEffectsCache: false

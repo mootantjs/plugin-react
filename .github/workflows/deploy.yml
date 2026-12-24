@@ -1,0 +1,105 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.test.outputs.run }}
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+
+      - name: Wait for Test
+        id: test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs"
+          for _ in {1..10}; do
+            id=$(gh api "$runs?event=push&branch=main&head_sha=$GITHUB_SHA" \
+              --jq '.workflow_runs[0].id // empty')
+            [[ -n "$id" ]] && break
+            sleep 30
+          done
+          if [[ -z "$id" ]]; then
+            echo '::error::No Test run of this commit on main. Deploy a commit from main.'
+            exit 1
+          fi
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$id"
+          until [[ "$(gh api "$run" --jq .status)" == 'completed' ]]; do
+            echo 'Waiting for Test of this commit on main.'
+            sleep 30
+          done
+          conclusion=$(gh api "$run" --jq .conclusion)
+          if [[ "$conclusion" != 'success' ]]; then
+            echo "::error::Test of this commit ended with $conclusion: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            exit 1
+          fi
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443 api.netlify.com:443 api.netlifysdk.com:443
+            cli.netlify.com:443 github.com:443 registry.npmjs.org:443
+            release-assets.githubusercontent.com:443 dl.deno.land:443
+            storage.googleapis.com:443 edge.netlify.com:443
+            6abe5a43-4668-4f72-b3f7-823e2d8bbbbf.netlify.app:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Tools
+        uses: ./.github/actions/install-tools
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      - name: Download Site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.checks.outputs.run }}
+
+      - name: Deploy to Netlify
+        run:
+          pnpm exec netlify deploy --prod --no-build --dir .moopress/dist
+          --message 'deploy from github actions'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        timeout-minutes: 10

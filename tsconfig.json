@@ -1,0 +1,5 @@
+{
+  "extends": "@azat-io/typescript-config",
+  "exclude": ["coverage", "dist"],
+  "include": ["**/*.ts"]
+}

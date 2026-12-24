@@ -1,0 +1,9 @@
+name: Build Package
+description: Build the package for validation or publishing
+
+runs:
+  using: composite
+  steps:
+    - name: Build Package
+      run: pnpm run build
+      shell: bash
